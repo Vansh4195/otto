@@ -37,9 +37,18 @@ is hardcoded and nothing is sent anywhere except the LLM provider you select.
 export ANTHROPIC_API_KEY=sk-ant-...     # default provider, uses claude-opus-4-8
 # or
 export OPENAI_API_KEY=sk-...            # uses gpt-4o
+# or (free):
+export GEMINI_API_KEY=AIza...           # uses gemini-2.0-flash — free key at aistudio.google.com/apikey
 ```
 
-If both are set, Anthropic wins; override with `--provider`.
+Auto-detect order when no `--provider` is given: Anthropic, then OpenAI, then Gemini.
+Override with `--provider anthropic|openai|gemini`.
+
+The **Gemini** backend talks to Google's OpenAI-compatible endpoint, so it reuses
+the exact same Chat Completions request shape as the OpenAI backend (it just points
+the SDK at a different base URL). It's the zero-cost way to try Otto — see
+[Test for free with Gemini](#test-for-free-with-gemini) below. The Gemini backend
+also uses the `openai` SDK: `pip install openai`.
 
 ## Usage
 
@@ -50,8 +59,8 @@ otto fix <path-to-git-repo> --issue "describe the bug or feature"
 | Flag | Meaning |
 |------|---------|
 | `--issue`, `-i` | The bug to fix or feature to add (required). |
-| `--provider` | `anthropic` or `openai`. Default: auto-detect from your env keys. |
-| `--model` | Model id, e.g. `claude-opus-4-8` or `gpt-4o`. Default: the provider's recommended model. |
+| `--provider` | `anthropic`, `openai`, or `gemini` (free). Default: auto-detect from your env keys. |
+| `--model` | Model id, e.g. `claude-opus-4-8`, `gpt-4o`, or `gemini-2.0-flash`. Default: the provider's recommended model. |
 | `--test-cmd` | Override the test command (e.g. `pytest -q tests/unit`). Default: auto-detected. |
 | `--max-iterations` | Max edit/test attempts. Default: 3. |
 | `--no-pr` | Commit on a branch but don't open a PR (always print the diff). |
@@ -127,7 +136,7 @@ Otto is small and modular — each stage is one focused file:
 | Module | Responsibility |
 |--------|----------------|
 | `otto/repo.py` | Walk the repo, skip vendored/build dirs, rank files by relevance to the issue, build the prompt context within a byte budget. |
-| `otto/llm.py` | Provider backends (Anthropic, OpenAI) behind one interface. Structured edits come back via **strict tool use** (Anthropic) / **JSON mode** (OpenAI), so the patch shape is guaranteed. |
+| `otto/llm.py` | Provider backends (Anthropic, OpenAI, Gemini) behind one interface. Structured edits come back via **strict tool use** (Anthropic) / **JSON mode** (OpenAI & Gemini), so the patch shape is guaranteed. Gemini reuses the OpenAI Chat Completions path pointed at Google's OpenAI-compatible endpoint. |
 | `otto/editor.py` | Validate each edit stays inside the repo (no path traversal), apply create/delete actions, render unified diffs. |
 | `otto/testrunner.py` | Detect the test command, run it, capture combined output. Clears stale `__pycache__` between runs so freshly-edited code is actually re-tested. |
 | `otto/gitpr.py` | Branch, commit *as the target repo's user*, push, and open a PR via `gh` — or fall back to a printed diff. |
@@ -154,6 +163,46 @@ pytest -q          # 23 tests, no API key required
 The test suite includes an end-to-end run of the full agent loop against a real
 temporary git repo using a scripted backend (no network, no key) — including the
 case where the first attempt fails and Otto iterates to a passing fix.
+
+## Test for free with Gemini
+
+Want to verify Otto's LLM plumbing against a **real model for free**? Google's
+Gemini free tier works with the same OpenAI-compatible request shape Otto already
+speaks, so there's a tiny smoke test that fires one minimal call and checks it
+parses.
+
+1. Get a free key at **[aistudio.google.com/apikey](https://aistudio.google.com/apikey)**.
+2. Export it and run the test:
+
+   ```bash
+   export GEMINI_API_KEY=AIza...
+   python tests/e2e.py
+   ```
+
+   - No key set → prints `SKIP` and exits 0 (so CI never fails on a missing key).
+   - Success → prints `PASS` (with the model's reply) and exits 0.
+   - Any failure → prints `FAIL: <reason>` and exits non-zero.
+
+The test uses `max_tokens: 20`, so it costs ~nothing on the free tier, and it's a
+plain Python script with **no dependencies** (stdlib `urllib`) — it doesn't touch
+the `pytest` suite and needs nothing installed.
+
+You can also run the whole agent on the free tier:
+
+```bash
+export GEMINI_API_KEY=AIza...
+pip install openai      # the Gemini backend uses the OpenAI SDK
+otto fix examples/buggy_calculator \
+  --provider gemini --issue "test_multiply returns the sum instead of the product" --no-pr
+```
+
+**A note on CORS / browsers.** `tests/e2e.py` is a Node-/Python-style server-side
+script, so there is **no CORS issue** — it's the reliable free path. For the record,
+Google's endpoint (`https://generativelanguage.googleapis.com/v1beta/openai/…`) does
+also send permissive CORS headers (`Access-Control-Allow-Origin` is reflected and
+`authorization`/`content-type` are allowed), so the same request works from a browser
+too. Otto itself is a terminal CLI with no browser settings UI — the in-app provider
+selector is the `--provider gemini` flag plus the `GEMINI_API_KEY` env var.
 
 ## License
 

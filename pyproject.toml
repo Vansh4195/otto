@@ -10,12 +10,14 @@ readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
 authors = [{ name = "Vansh Singh" }]
-keywords = ["coding-agent", "llm", "autonomous", "cli", "anthropic", "openai"]
+keywords = ["coding-agent", "llm", "autonomous", "cli", "anthropic", "openai", "gemini"]
 dependencies = []
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.40"]
 openai = ["openai>=1.40"]
+# Gemini uses Google's OpenAI-compatible endpoint via the same OpenAI SDK.
+gemini = ["openai>=1.40"]
 dev = ["pytest>=7"]
 
 [project.scripts]

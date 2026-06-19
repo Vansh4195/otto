@@ -1,11 +1,17 @@
 """LLM backends for Otto.
 
-Otto talks to one of two providers, picked from the environment:
+Otto talks to one of three providers, picked from the environment:
 
 - Anthropic  (ANTHROPIC_API_KEY)  -> default model: claude-opus-4-8
-- OpenAI     (OPENAI_API_KEY)     -> default model: gpt-4o
+- OpenAI     (OPENAI_API_KEY)      -> default model: gpt-4o
+- Gemini     (GEMINI_API_KEY)      -> default model: gemini-2.0-flash  (free tier)
 
-Both backends expose the same two methods used by the rest of the agent:
+The Gemini backend talks to Google's OpenAI-compatible endpoint, so it reuses the
+exact same Chat Completions request shape as the OpenAI backend -- it just points
+the SDK at a different base URL and reads a different key. That keeps Gemini a
+zero-cost way to try Otto (get a free key at https://aistudio.google.com/apikey).
+
+All backends expose the same two methods used by the rest of the agent:
 
     plan(system, user) -> str
         A free-form text plan describing how to address the issue.
@@ -140,25 +146,48 @@ class AnthropicBackend:
 
 
 class OpenAIBackend:
-    """Backend using OpenAI's Chat Completions API with JSON-mode for structured edits."""
+    """Backend using OpenAI's Chat Completions API with JSON-mode for structured edits.
+
+    Subclasses can point the same request shape at any OpenAI-compatible endpoint
+    by overriding the class attributes below -- that is exactly how the Gemini
+    backend reuses this logic without duplicating it.
+    """
+
+    # Overridden by OpenAI-compatible providers (e.g. Gemini).
+    provider_label = "openai"
+    default_model = "gpt-4o"
+    api_key_env = "OPENAI_API_KEY"
+    base_url: str | None = None  # None -> the openai SDK's default (api.openai.com)
 
     def __init__(self, model: str | None = None, max_tokens: int = 16000) -> None:
         try:
             import openai  # noqa: F401
         except ImportError as exc:  # pragma: no cover - import guard
             raise LLMError(
-                "The 'openai' package is required for the OpenAI backend. "
+                f"The 'openai' package is required for the {self.provider_label} backend. "
                 "Install it with: pip install openai"
             ) from exc
         import openai
 
-        self.client = openai.OpenAI()  # reads OPENAI_API_KEY from the env
-        self.model = model or os.environ.get("OTTO_MODEL") or "gpt-4o"
+        kwargs: dict[str, Any] = {}
+        if self.base_url:
+            kwargs["base_url"] = self.base_url
+            # For non-OpenAI endpoints the SDK won't find OPENAI_API_KEY; pass the
+            # provider's own key explicitly (and fail with a clear message if unset).
+            api_key = os.environ.get(self.api_key_env)
+            if not api_key:
+                raise LLMError(
+                    f"{self.api_key_env} is not set. The {self.provider_label} backend "
+                    f"reads its key from {self.api_key_env}."
+                )
+            kwargs["api_key"] = api_key
+        self.client = openai.OpenAI(**kwargs)  # reads OPENAI_API_KEY from env by default
+        self.model = model or os.environ.get("OTTO_MODEL") or self.default_model
         self.max_tokens = max_tokens
 
     @property
     def name(self) -> str:
-        return f"openai:{self.model}"
+        return f"{self.provider_label}:{self.model}"
 
     def plan(self, system: str, user: str) -> str:
         resp = self.client.chat.completions.create(
@@ -191,6 +220,25 @@ class OpenAIBackend:
         return json.loads(raw)
 
 
+# Google's OpenAI-compatible base URL. Same Chat Completions request/response shape
+# as OpenAI, so GeminiBackend is just OpenAIBackend pointed here with a free model.
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+class GeminiBackend(OpenAIBackend):
+    """Free-tier backend via Google Gemini's OpenAI-compatible endpoint.
+
+    Inherits OpenAIBackend's plan()/edits() verbatim -- only the endpoint, key,
+    and default model change. Get a free key at https://aistudio.google.com/apikey
+    and export it as GEMINI_API_KEY.
+    """
+
+    provider_label = "gemini"
+    default_model = "gemini-2.0-flash"
+    api_key_env = "GEMINI_API_KEY"
+    base_url = GEMINI_BASE_URL
+
+
 def _anthropic_text(resp: Any) -> str:
     """Concatenate the text blocks of an Anthropic message response."""
     parts = [b.text for b in resp.content if getattr(b, "type", None) == "text"]
@@ -205,9 +253,10 @@ def get_backend(
     """Pick a backend.
 
     Selection order:
-      1. explicit `provider` argument ("anthropic" | "openai")
+      1. explicit `provider` argument ("anthropic" | "openai" | "gemini")
       2. ANTHROPIC_API_KEY present -> Anthropic
       3. OPENAI_API_KEY present    -> OpenAI
+      4. GEMINI_API_KEY present    -> Gemini (free tier)
 
     Raises LLMError with a clear message if nothing is configured.
     """
@@ -215,7 +264,10 @@ def get_backend(
         return AnthropicBackend(model=model, max_tokens=max_tokens)
     if provider == "openai" or (provider is None and os.environ.get("OPENAI_API_KEY")):
         return OpenAIBackend(model=model, max_tokens=max_tokens)
+    if provider == "gemini" or (provider is None and os.environ.get("GEMINI_API_KEY")):
+        return GeminiBackend(model=model, max_tokens=max_tokens)
     raise LLMError(
-        "No LLM provider configured. Set ANTHROPIC_API_KEY (recommended) or "
-        "OPENAI_API_KEY in your environment, or pass --provider explicitly."
+        "No LLM provider configured. Set ANTHROPIC_API_KEY (recommended), "
+        "OPENAI_API_KEY, or GEMINI_API_KEY (free: https://aistudio.google.com/apikey) "
+        "in your environment, or pass --provider explicitly."
     )

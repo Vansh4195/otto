@@ -32,12 +32,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Describe the bug to fix or the feature to add.",
     )
     fix.add_argument(
-        "--provider", choices=["anthropic", "openai"], default=None,
-        help="LLM provider. Default: auto-detect from ANTHROPIC_API_KEY / OPENAI_API_KEY.",
+        "--provider", choices=["anthropic", "openai", "gemini"], default=None,
+        help="LLM provider. 'gemini' is free (https://aistudio.google.com/apikey). "
+        "Default: auto-detect from ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY.",
     )
     fix.add_argument(
         "--model", default=None,
-        help="Model id (e.g. claude-opus-4-8 or gpt-4o). Default: provider's recommended model.",
+        help="Model id (e.g. claude-opus-4-8, gpt-4o, or gemini-2.0-flash). "
+        "Default: provider's recommended model.",
     )
     fix.add_argument(
         "--test-cmd", default=None,
