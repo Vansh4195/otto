@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "otto-agent"
+version = "0.1.0"
+description = "An autonomous coding agent: reads a git repo, plans a fix with an LLM, edits files, runs the tests, and iterates."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Vansh Singh" }]
+keywords = ["coding-agent", "llm", "autonomous", "cli", "anthropic", "openai"]
+dependencies = []
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40"]
+openai = ["openai>=1.40"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+otto = "otto.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Vansh4195/otto"
+Repository = "https://github.com/Vansh4195/otto"
+
+[tool.setuptools]
+packages = ["otto"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

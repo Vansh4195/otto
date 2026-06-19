@@ -1,0 +1,9 @@
+[project]
+name = "buggy-calculator"
+version = "0.1.0"
+description = "A tiny sample project with one failing test, for demoing Otto."
+requires-python = ">=3.8"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
